@@ -10,6 +10,7 @@ from pathlib import Path
 
 import docx
 from docx.enum.table import WD_TABLE_ALIGNMENT
+from docx.opc.constants import RELATIONSHIP_TYPE as RT
 from docx.enum.text import WD_ALIGN_PARAGRAPH
 from docx.oxml import OxmlElement
 from docx.oxml.ns import qn
@@ -103,6 +104,52 @@ def no_snap(paragraph):
     pPr.insert_element_before(el, "w:spacing", "w:ind", "w:jc",
                               "w:textDirection", "w:textAlignment", "w:rPr", "w:sectPr")
 
+
+
+
+def add_link_para(anchor, prefix, url, link_text, suffix):
+    """正文段落 + 可点击的蓝色超链接。"""
+    p = anchor.insert_paragraph_before()
+    pf = p.paragraph_format
+    pf.first_line_indent = Pt(BODY_PT * 2)
+    pf.space_before = Pt(0)
+    pf.space_after = Pt(3)
+    pf.line_spacing = Pt(20)
+    pf.alignment = WD_ALIGN_PARAGRAPH.LEFT
+    no_snap(p)
+    if prefix:
+        set_font(p.add_run(prefix), BODY_PT)
+
+    r_id = p.part.relate_to(url, RT.HYPERLINK, is_external=True)
+    hl = OxmlElement("w:hyperlink")
+    hl.set(qn("r:id"), r_id)
+    run = OxmlElement("w:r")
+    rPr = OxmlElement("w:rPr")
+    rFonts = OxmlElement("w:rFonts")
+    rFonts.set(qn("w:ascii"), "Times New Roman")
+    rFonts.set(qn("w:hAnsi"), "Times New Roman")
+    rFonts.set(qn("w:eastAsia"), "宋体")
+    rPr.append(rFonts)
+    color = OxmlElement("w:color")
+    color.set(qn("w:val"), "1155CC")
+    rPr.append(color)
+    sz = OxmlElement("w:sz")
+    sz.set(qn("w:val"), str(BODY_PT * 2))
+    rPr.append(sz)
+    u = OxmlElement("w:u")
+    u.set(qn("w:val"), "single")
+    rPr.append(u)
+    run.append(rPr)
+    t = OxmlElement("w:t")
+    t.set("{http://www.w3.org/XML/1998/namespace}space", "preserve")
+    t.text = link_text
+    run.append(t)
+    hl.append(run)
+    p._p.append(hl)
+
+    if suffix:
+        set_font(p.add_run(suffix), BODY_PT)
+    return p
 
 # ---------------------------------------------------------------- 块渲染
 def add_body(anchor, text, indent=True):
@@ -261,6 +308,7 @@ B_ = lambda t: ("b", t)
 H_ = lambda t: ("h", t)
 C_ = lambda t: ("code", t)
 N_ = lambda t: ("note", t)
+L_ = lambda pre, url, txt, suf: ("link", pre, url, txt, suf)
 IMG_ = lambda f, w, c: ("img", f, w, c)
 T_ = lambda h, r, w, c: ("tbl", h, r, w, c)
 
@@ -269,6 +317,7 @@ S1 = [
     P_("本项目为“基于 openGauss 的学生选课系统”，是《数据库系统原理》课程 Task 5 与实验 34 的小组作业。"
        "系统以浏览器为入口，业务层通过 psycopg2 访问国产数据库 openGauss，完成学生、课程、选课三类核心数据的"
        "维护、选课事务处理与统计分析；整个系统由 Docker Compose 编排为三个容器，一条命令即可完成部署。"),
+
     P_("项目围绕课程要求的三条主线展开：数据库设计（关系模式、完整性约束、索引）、数据库部署（openGauss 容器化、"
        "数据卷持久化、健康检查）、数据库访问（连接池、事务与并发控制）。三条主线分别落在第 4 章的数据层设计、容器化与部署设计、业务逻辑层设计三部分。"),
     P_("系统采用三层架构：表示层由 Nginx 承载静态页面，并把 /api 开头的请求反向代理到业务层；业务逻辑层由 FastAPI "
@@ -295,6 +344,8 @@ S1 = [
          "Nginx 反向代理与前端页面、交互；图表制作与报告排版；第 4.4、5.4 节与全文图表", "25%"]],
        [1.9, 1.6, 3.3, 6.3, 1.3], "表 2 小组分工与工作量"),
     N_("注：表 2 中学号列请按小组实际情况填写；若分工与表中不同，请相应调整各节负责人说明。"),
+    L_("项目源码已托管在 GitHub 公开仓库：", "https://github.com/Oscoosky/opengauss-course-docker", "https://github.com/Oscoosky/opengauss-course-docker",
+       "，仓库内含 Dockerfile、compose.yaml、前后端源码、冒烟测试与离线打包脚本，可直接克隆后重建整套环境。"),
 ]
 
 S2 = [
@@ -784,6 +835,8 @@ start http://localhost:8080
 start http://localhost:8080/docs"""),
     P_("首次部署需要拉取 736 MB 的 openGauss 镜像并执行数据库初始化，实测 1~3 分钟；之后启动约 15 秒。"
        "部署脚本已把“建表 + 种子数据”内置到应用启动流程，因此无需手工执行任何 SQL。"),
+    P_("若改为从源码构建，克隆第 1 章给出的 GitHub 仓库后，在仓库根目录执行 "
+       "docker compose up -d --build 即可重新构建镜像并启动，首次构建约 3 分钟。"),
     H_("7.4 部署验证"),
     P_("三个容器的状态如图 7 所示，均应为 healthy；镜像总占用约 1.06 GB，其中数据库镜像 736 MB。"),
     IMG_("term_ps.png", 14.2, "图 7 部署后的容器状态与镜像"),
@@ -900,6 +953,8 @@ def main():
                 add_code(anchor, block[1])
             elif kind == "note":
                 add_note(anchor, block[1])
+            elif kind == "link":
+                add_link_para(anchor, block[1], block[2], block[3], block[4])
             elif kind == "img":
                 add_image(anchor, block[1], block[2], block[3])
             elif kind == "tbl":
