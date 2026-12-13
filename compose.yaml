@@ -1,0 +1,105 @@
+name: opengauss-course
+
+# 三层架构：
+#   web  —— 表示层（Nginx + 静态页面）
+#   app  —— 业务逻辑层（FastAPI）
+#   db   —— 数据层（openGauss）
+# 网络隔离：web 只能访问 app，app 才能访问 db；db 不加入 frontend 网络。
+
+services:
+  db:
+    image: enmotech/opengauss:5.0.1
+    container_name: course-db
+    restart: unless-stopped
+    # openGauss 启动时要读 cgroup、设置内核参数，容器内权限不足会直接起不来，
+    # 所以在 Docker Desktop 上需要 privileged。生产环境建议宿主机部署或 K8s Operator。
+    privileged: true
+    # openGauss 默认预留 >3GB 共享内存，/dev/shm 太小会启动失败
+    shm_size: "1gb"
+    environment:
+      # 密码是唯一必填项；复杂度：>=8 位且含大写、小写、数字、特殊字符
+      GS_PASSWORD: ${DB_PASSWORD:?请在 .env 中设置 DB_PASSWORD}
+      # 不要再设置 GS_USERNAME=gaussdb，镜像会重复建角色导致启动失败。
+      # 镜像默认用户就是 gaussdb，默认数据库是 postgres。
+    volumes:
+      - db_data:/var/lib/opengauss
+    ports:
+      # 仅为本机调试客户端保留，可整段删除；生产环境不要发布数据库端口
+      - "${DB_PUBLISHED_PORT:-15432}:5432"
+    healthcheck:
+      # gsql 不在默认 PATH 里，且需要 LD_LIBRARY_PATH，否则报 libxml2.so.2 找不到
+      test:
+        - CMD-SHELL
+        - LD_LIBRARY_PATH=/usr/local/opengauss/lib /usr/local/opengauss/bin/gsql -d postgres -U gaussdb -W "$$GS_PASSWORD" -c 'select 1' >/dev/null 2>&1
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      # 首次启动要 initdb，约 30~60 秒
+      start_period: 90s
+    networks:
+      - backend
+
+  app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    # 显式命名镜像：离线包 docker load 后可直接 up --no-build，不用重新构建
+    image: opengauss-course-app:latest
+    container_name: course-app
+    restart: unless-stopped
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
+      DB_NAME: ${DB_NAME:-postgres}
+      DB_USER: ${DB_USER:-gaussdb}
+      DB_PASSWORD: ${DB_PASSWORD}
+      DB_SSLMODE: disable
+      APP_ENV: production
+      LOG_LEVEL: INFO
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    networks:
+      - backend
+      - frontend
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    image: opengauss-course-web:latest
+    container_name: course-web
+    restart: unless-stopped
+    ports:
+      - "${WEB_PORT:-8080}:8080"
+    depends_on:
+      app:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+    networks:
+      - frontend
+
+volumes:
+  db_data:
+    name: opengauss_course_data
+
+networks:
+  frontend:
+    name: course_frontend
+    driver: bridge
+  backend:
+    name: course_backend
+    driver: bridge

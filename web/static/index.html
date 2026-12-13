@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>学生选课系统 · 三层架构示例</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🗂️</text></svg>" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <h1>学生选课系统</h1>
+      <p>表示层 Nginx · 业务层 FastAPI · 数据层 openGauss</p>
+    </div>
+    <div class="status-wrap">
+      <span id="status" class="pill pill-wait">连接中…</span>
+      <button id="refresh" class="btn btn-ghost" title="重新加载数据">刷新</button>
+    </div>
+  </header>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <main class="grid">
+    <!-- 学生 -->
+    <section class="card">
+      <div class="card-head">
+        <h2>学生<span id="student-count" class="badge">0</span></h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>学号</th><th>姓名</th><th>专业</th><th>选课</th><th></th></tr>
+          </thead>
+          <tbody id="student-body"></tbody>
+        </table>
+      </div>
+      <form id="student-form" class="form">
+        <input name="student_no" placeholder="学号 20240021" required />
+        <input name="name" placeholder="姓名" required />
+        <input name="major" placeholder="专业" required />
+        <input name="grade" type="number" value="2026" min="2000" max="2100" required />
+        <button class="btn" type="submit">添加学生</button>
+      </form>
+    </section>
+
+    <!-- 课程 -->
+    <section class="card">
+      <div class="card-head">
+        <h2>课程<span id="course-count" class="badge">0</span></h2>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr><th>课程号</th><th>课程名</th><th>教师</th><th>学分</th><th>容量</th></tr>
+          </thead>
+          <tbody id="course-body"></tbody>
+        </table>
+      </div>
+      <form id="course-form" class="form">
+        <input name="code" placeholder="课程号 C12" required />
+        <input name="title" placeholder="课程名" required />
+        <input name="teacher" placeholder="教师" required />
+        <input name="credits" type="number" step="0.5" value="3" min="0.5" max="10" required />
+        <input name="capacity" type="number" value="40" min="1" max="500" required />
+        <button class="btn" type="submit">添加课程</button>
+      </form>
+    </section>
+
+    <!-- 选课 + 详情 -->
+    <section class="card">
+      <div class="card-head"><h2>选课 / 详情</h2></div>
+      <form id="enroll-form" class="form form-col">
+        <label>学生
+          <select name="student_id" id="student-select" required></select>
+        </label>
+        <label>课程
+          <select name="course_id" id="course-select" required></select>
+        </label>
+        <button class="btn btn-primary" type="submit">确认选课</button>
+      </form>
+      <div id="detail" class="detail">
+        <p class="hint">点表格里的「成绩单」「名单」查看详情；选课会走事务 + 容量校验。</p>
+      </div>
+    </section>
+
+    <!-- 统计 -->
+    <section class="card card-wide">
+      <div class="card-head">
+        <h2>课程统计</h2>
+        <span class="hint">多表连接 + 聚合，由数据层计算</span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>课程号</th><th>课程名</th><th>学分</th>
+              <th>已选/容量</th><th>满员率</th><th>平均分</th><th>最低</th><th>最高</th><th>及格数</th>
+            </tr>
+          </thead>
+          <tbody id="stats-body"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    三层职责：浏览器只和 Nginx 说话，Nginx 只转发 <code>/api</code>，业务容器独占数据库网络。
+  </footer>
+
+  <script src="/app.js"></script>
+</body>
+</html>
